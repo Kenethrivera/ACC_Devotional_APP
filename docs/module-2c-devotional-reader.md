@@ -56,15 +56,17 @@ reliably prove whether manually typed text came from an AI system.
 
 `BibleProvider` is independent of `DevotionalRepository`. The initial
 `LocalBibleProvider` is explicitly a limited test catalog, not an external API.
+The reader now defaults to `StructuredBibleProvider`; the local provider remains for
+isolated sample use. See [`phase-1-bible-api.md`](phase-1-bible-api.md).
 It contains a small set of faithfully copied public-domain ASV (1901) and World
 English Bible samples for Genesis 1:1, Psalm 23:1, John 3:16, Matthew 6:33,
 and Romans 8:28. eBible.org
 identifies both translations as public domain; the World English Bible name is
 an eBible.org trademark and is used only to identify the unmodified text.
 
-Unsupported references return an honest missing-passage state. Production use
-requires a licensed/API-backed provider or a reviewed expansion of the local
-public-domain catalog. Copyrighted translation text must not be stored in the
+Unsupported references return an honest missing-passage state. The API provider
+offers public-domain English and Tagalog entries from the Free Use Bible API catalog. Copyrighted
+translation text must not be stored in the
 database without permission; preferences and anchors store identifiers and
 selected snippets, not a translation corpus.
 

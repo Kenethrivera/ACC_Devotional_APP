@@ -2,8 +2,7 @@ import '../domain/bible/bible_provider.dart';
 
 /// Small, explicitly local test catalog. This is not an external Bible API.
 /// Text is limited to public-domain ASV (1901) and WEB (2020 stable text)
-/// samples. A production provider should replace this catalog after licensing
-/// and API review.
+/// samples. The devotional reader now defaults to StructuredBibleProvider.
 class LocalBibleProvider implements BibleProvider {
   const LocalBibleProvider();
 
@@ -20,6 +19,41 @@ class LocalBibleProvider implements BibleProvider {
 
   @override
   List<BibleTranslation> get supportedTranslations => const [_asv, _web];
+
+  @override
+  Future<List<BibleTranslation>> loadTranslations() async =>
+      supportedTranslations;
+
+  @override
+  Future<List<BibleBook>> getBooks({required String translationId}) async {
+    throw const BibleProviderException(
+      BibleFailureKind.missingPassage,
+      'The local sample does not contain a full Bible book catalog.',
+    );
+  }
+
+  @override
+  Future<List<int>> getChapters({
+    required String translationId,
+    required String bookId,
+  }) async {
+    throw const BibleProviderException(
+      BibleFailureKind.missingPassage,
+      'The local sample does not contain full chapter lists.',
+    );
+  }
+
+  @override
+  Future<BibleChapter> getChapter({
+    required String translationId,
+    required String bookId,
+    required int chapter,
+  }) async {
+    throw const BibleProviderException(
+      BibleFailureKind.missingPassage,
+      'The local sample does not contain full chapters.',
+    );
+  }
 
   static const Map<String, Map<String, String>> _passages = {
     'genesis 1:1': {

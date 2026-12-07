@@ -41,12 +41,14 @@ class DevotionalReaderController extends ChangeNotifier {
   DevotionalReadingState? _readingState;
   ReflectionWorkspace? _reflection;
   ReaderPreferences _preferences = ReaderPreferences.defaults;
+  List<String> _storedTranslationIds = const ['ASV'];
   List<DevotionalTextHighlight> _devotionalHighlights = const [];
   final Map<String, List<BibleTextHighlight>> _bibleHighlights = {};
   List<BibleSlotState> _bibleSlots = const [];
   DevotionalRepositoryException? _failure;
   DevotionalRepositoryException? _actionFailure;
   DevotionalRepositoryException? _persistenceWarning;
+  BibleProviderException? _catalogFailure;
   bool _isSavingReflection = false;
   bool _isDeletingReflection = false;
   bool _isSavingHighlight = false;
@@ -64,6 +66,7 @@ class DevotionalReaderController extends ChangeNotifier {
   DevotionalRepositoryException? get failure => _failure;
   DevotionalRepositoryException? get actionFailure => _actionFailure;
   DevotionalRepositoryException? get persistenceWarning => _persistenceWarning;
+  BibleProviderException? get catalogFailure => _catalogFailure;
   bool get isSavingReflection => _isSavingReflection;
   bool get isDeletingReflection => _isDeletingReflection;
   bool get isSavingHighlight => _isSavingHighlight;
@@ -80,6 +83,8 @@ class DevotionalReaderController extends ChangeNotifier {
     _failure = null;
     _actionFailure = null;
     _persistenceWarning = null;
+    _catalogFailure = null;
+    _storedTranslationIds = const ['ASV'];
     _devotionalHighlights = const [];
     _bibleHighlights.clear();
     _bibleSlots = const [];
@@ -129,13 +134,28 @@ class DevotionalReaderController extends ChangeNotifier {
       _preferences = ReaderPreferences.defaults;
     }
     if (requestVersion != _requestVersion) return;
+    _storedTranslationIds = _preferences.bibleTranslationIds.isEmpty
+        ? const ['ASV']
+        : _preferences.bibleTranslationIds;
 
-    final supportedIds = supportedTranslations.map((item) => item.id).toSet();
-    final ids = _preferences.bibleTranslationIds
-        .where(supportedIds.contains)
-        .toSet()
-        .toList(growable: false);
-    final displayIds = ids.isEmpty ? const <String>['ASV'] : ids;
+    try {
+      await _bibleProvider.loadTranslations();
+      _catalogFailure = null;
+    } on BibleProviderException catch (error) {
+      // Saved versions can still be requested when the catalog is offline.
+      _catalogFailure = error;
+    }
+    if (requestVersion != _requestVersion) return;
+
+    // The first saved preference is the future settings default. When none is
+    // available, start with ASV. Comparisons are choices for this visit.
+    final savedDefault = _storedTranslationIds.first;
+    final availableIds = supportedTranslations.map((item) => item.id).toSet();
+    final displayIds = <String>[
+      availableIds.contains(savedDefault) || _catalogFailure != null
+          ? savedDefault
+          : 'ASV',
+    ];
     _preferences = ReaderPreferences(
       layout: _preferences.layout,
       bibleTranslationIds: displayIds,
@@ -195,10 +215,16 @@ class DevotionalReaderController extends ChangeNotifier {
         if (requestVersion != null && requestVersion != _requestVersion) return;
         slots.add(BibleSlotState(translationId: id, passage: passage));
         try {
-          _bibleHighlights[id] = await _repository.listBibleHighlights(
+          final storedHighlights = await _repository.listBibleHighlights(
             translationId: id,
             passageKey: passage.normalizedReference,
           );
+          _bibleHighlights[id] = storedHighlights.where((item) =>
+              item.startOffset >= 0 &&
+              item.endOffset <= passage.text.length &&
+              item.endOffset > item.startOffset &&
+              passage.text.substring(item.startOffset, item.endOffset) ==
+                  item.selectedText).toList(growable: false);
         } on DevotionalRepositoryException catch (error) {
           _rememberPersistenceWarning(error);
         }
@@ -209,6 +235,28 @@ class DevotionalReaderController extends ChangeNotifier {
     }
     if (requestVersion != null && requestVersion != _requestVersion) return;
     _bibleSlots = slots;
+  }
+
+  Future<void> retryBiblePassages() async {
+    final devotional = _devotional;
+    if (devotional == null) return;
+    final requestVersion = _requestVersion;
+    _bibleSlots = _preferences.bibleTranslationIds
+        .map((id) => BibleSlotState(translationId: id, loading: true))
+        .toList(growable: false);
+    _notify();
+    try {
+      await _bibleProvider.loadTranslations();
+      _catalogFailure = null;
+    } on BibleProviderException catch (error) {
+      _catalogFailure = error;
+    }
+    if (requestVersion != _requestVersion) return;
+    await _loadBibleSlots(
+      devotional.content.scriptureReference,
+      requestVersion: requestVersion,
+    );
+    if (requestVersion == _requestVersion) _notify();
   }
 
   Future<bool> saveReflection({
@@ -294,7 +342,6 @@ class DevotionalReaderController extends ChangeNotifier {
     final reference = _devotional?.content.scriptureReference;
     if (reference != null) await _loadBibleSlots(reference);
     _notify();
-    await _savePreferences();
   }
 
   Future<void> changeBibleVersion(int slotIndex, String translationId) async {
@@ -311,14 +358,34 @@ class DevotionalReaderController extends ChangeNotifier {
     final reference = _devotional?.content.scriptureReference;
     if (reference != null) await _loadBibleSlots(reference);
     _notify();
-    await _savePreferences();
+  }
+
+  Future<BibleChapter> getFullChapter(BiblePassage passage) async {
+    final bookId = passage.bookId;
+    final chapter = passage.chapterNumber;
+    if (bookId == null || chapter == null) {
+      throw const BibleProviderException(
+        BibleFailureKind.invalidReference,
+        'A full chapter is unavailable for this passage.',
+      );
+    }
+    return await _bibleProvider.getChapter(
+      translationId: passage.translation.id,
+      bookId: bookId,
+      chapter: chapter,
+    );
   }
 
   Future<void> _savePreferences() async {
     try {
-      _preferences = await _repository.saveReaderPreferences(
+      final saved = await _repository.saveReaderPreferences(
         layout: _preferences.layout,
+        bibleTranslationIds: _storedTranslationIds,
+      );
+      _preferences = ReaderPreferences(
+        layout: saved.layout,
         bibleTranslationIds: _preferences.bibleTranslationIds,
+        updatedAt: saved.updatedAt,
       );
     } on DevotionalRepositoryException catch (error) {
       _actionFailure = error;

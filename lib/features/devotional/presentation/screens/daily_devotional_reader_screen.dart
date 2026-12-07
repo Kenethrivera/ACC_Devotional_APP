@@ -8,8 +8,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_feedback.dart';
 import '../../../../core/widgets/acc_brand_mark.dart';
-import '../../data/local_bible_provider.dart';
+import '../../data/structured_bible_provider.dart';
 import '../../domain/bible/bible_provider.dart';
+import '../../domain/bible/bible_text_formatter.dart';
 import '../../domain/models/reflection_workspace.dart';
 import '../../domain/models/reader_preferences.dart';
 import '../../domain/models/text_highlight.dart';
@@ -21,13 +22,13 @@ import '../widgets/reflection_workspace_view.dart';
 
 class DailyDevotionalReaderScreen extends StatefulWidget {
   final DevotionalRepository repository;
-  final BibleProvider bibleProvider;
+  final BibleProvider? bibleProvider;
   final DateTime? requestedManilaDate;
 
   const DailyDevotionalReaderScreen({
     super.key,
     required this.repository,
-    this.bibleProvider = const LocalBibleProvider(),
+    this.bibleProvider,
     this.requestedManilaDate,
   });
 
@@ -53,7 +54,7 @@ class _DailyDevotionalReaderScreenState
     super.initState();
     _controller = DevotionalReaderController(
       widget.repository,
-      widget.bibleProvider,
+      widget.bibleProvider ?? StructuredBibleProvider.shared,
       requestedManilaDate: widget.requestedManilaDate,
     );
     _controller.load();
@@ -205,6 +206,7 @@ class _DailyDevotionalReaderScreenState
                   _BiblePassageContainer(
                     reference: devotional.content.scriptureReference,
                     slots: _controller.bibleSlots,
+                    catalogFailure: _controller.catalogFailure,
                     supportedTranslations: _controller.supportedTranslations,
                     selectedTranslationIds:
                         _controller.preferences.bibleTranslationIds,
@@ -215,6 +217,8 @@ class _DailyDevotionalReaderScreenState
                     onRemoveHighlight: _removeBibleHighlight,
                     onMoreColors: _chooseBibleCustomHighlightColor,
                     onCite: _citeBibleSelection,
+                    onRetry: _controller.retryBiblePassages,
+                    onFullChapter: _controller.getFullChapter,
                     onAddVersion: (translationId) {
                       ContextMenuController.removeAny();
                       _dismissHighlightToolbar();
@@ -951,6 +955,7 @@ class _DevotionalHeader extends StatelessWidget {
 class _BiblePassageContainer extends StatelessWidget {
   final String reference;
   final List<BibleSlotState> slots;
+  final BibleProviderException? catalogFailure;
   final List<BibleTranslation> supportedTranslations;
   final List<String> selectedTranslationIds;
   final List<BibleTextHighlight> Function(String translationId) highlightsFor;
@@ -960,12 +965,15 @@ class _BiblePassageContainer extends StatelessWidget {
   final Future<void> Function(BiblePassage) onRemoveHighlight;
   final Future<void> Function(BiblePassage, TextSelectionAnchor) onMoreColors;
   final void Function(BiblePassage, TextSelectionAnchor) onCite;
+  final Future<void> Function() onRetry;
+  final Future<BibleChapter> Function(BiblePassage) onFullChapter;
   final Future<void> Function(String) onAddVersion;
   final Future<void> Function(int, String) onChangeVersion;
 
   const _BiblePassageContainer({
     required this.reference,
     required this.slots,
+    required this.catalogFailure,
     required this.supportedTranslations,
     required this.selectedTranslationIds,
     required this.highlightsFor,
@@ -975,6 +983,8 @@ class _BiblePassageContainer extends StatelessWidget {
     required this.onRemoveHighlight,
     required this.onMoreColors,
     required this.onCite,
+    required this.onRetry,
+    required this.onFullChapter,
     required this.onAddVersion,
     required this.onChangeVersion,
   });
@@ -983,6 +993,7 @@ class _BiblePassageContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     final mobile =
         MediaQuery.sizeOf(context).width < ReaderDesign.mobileBreakpoint;
+    final compactHeader = MediaQuery.sizeOf(context).width < 900;
     return Container(
       width: double.infinity,
       padding: ReaderDesign.cardPadding(mobile),
@@ -1038,39 +1049,32 @@ class _BiblePassageContainer extends StatelessWidget {
                   ],
                 ),
               ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: ReaderDesign.brand,
-                  backgroundColor: mobile
-                      ? ReaderDesign.surfaceLow
-                      : const Color(0xFFF0F9FF),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    side: mobile
-                        ? BorderSide.none
-                        : const BorderSide(color: Color(0xFFD9EEFB)),
-                  ),
-                ),
-                onPressed: selectedTranslationIds.length >= supportedTranslations.length
-                    ? null
-                    : () => _chooseVersion(context, add: true),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: Text(
-                  'Add Version',
-                  style: ReaderDesign.ui(
-                    mobile: mobile,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              if (!compactHeader) _translationActions(context),
             ],
           ),
+          if (compactHeader)
+            Align(
+              alignment: Alignment.centerRight,
+              child: _translationActions(context),
+            ),
           const SizedBox(height: 16),
+          if (catalogFailure != null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Bible translation list unavailable: ${catalogFailure!.message}',
+                    style: const TextStyle(color: AppColors.mutedText),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRetry,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
           if (slots.isEmpty)
             const LinearProgressIndicator()
           else
@@ -1081,6 +1085,7 @@ class _BiblePassageContainer extends StatelessWidget {
                 return _BibleFailureCard(
                   translationId: slot.translationId,
                   message: slot.failure!.message,
+                  onRetry: onRetry,
                   onChange: () => _chooseVersion(context, slotIndex: index),
                 );
               }
@@ -1103,89 +1108,242 @@ class _BiblePassageContainer extends StatelessWidget {
                   },
                   onCite: (selection) => onCite(passage, selection),
                   onChange: () => _chooseVersion(context, slotIndex: index),
+                  onFullChapter: onFullChapter,
                 ),
               );
             }),
-          const SizedBox(height: 12),
-          const Text(
-            'Initial local test catalog · no external Bible API is connected',
-            style: TextStyle(color: AppColors.mutedText, fontSize: 10.5),
-          ),
         ],
       ),
     );
   }
 
+  Widget _translationActions(BuildContext context) => Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton(
+            onPressed: selectedTranslationIds.isEmpty
+                ? null
+                : () => _chooseVersion(context, slotIndex: 0),
+            child: const Text('Change Translation'),
+          ),
+          TextButton.icon(
+            onPressed: selectedTranslationIds.length >=
+                    supportedTranslations.length
+                ? null
+                : () => _chooseVersion(context, add: true),
+            icon: const Icon(Icons.add_rounded, size: 16),
+            label: const Text('Add Translation'),
+            style: TextButton.styleFrom(
+              foregroundColor: ReaderDesign.brand,
+              backgroundColor: ReaderDesign.surfaceLow,
+              shape: const StadiumBorder(),
+            ),
+          ),
+        ],
+      );
+
   Future<void> _chooseVersion(BuildContext context, {bool add = false, int? slotIndex}) async {
     final available = supportedTranslations
         .where((item) => add || !selectedTranslationIds.contains(item.id) || selectedTranslationIds[slotIndex!] == item.id)
         .toList(growable: false);
-    List<Widget> versionTiles(BuildContext routeContext) => [
-          for (final item in available)
-            ListTile(
-              title: Text(item.name),
-              subtitle: Text(item.licenseLabel),
-              enabled: add ? !selectedTranslationIds.contains(item.id) : true,
-              onTap: () => Navigator.pop(routeContext, item.id),
-            ),
-        ];
-
-    final useDialog = MediaQuery.sizeOf(context).width >= 700;
-    String? selected;
-    if (useDialog) {
-      selected = await showDialog<String>(
+    final modal = kIsWeb || MediaQuery.sizeOf(context).width >= 700;
+    final selected = modal
+        ? await showDialog<String>(
             context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: const Text('Choose Bible version'),
-              content: SizedBox(
-                width: 420,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    const Text(
-                      'Only public-domain local test versions are available.',
-                      style: TextStyle(color: AppColors.mutedText),
-                    ),
-                    const SizedBox(height: 12),
-                    ...versionTiles(dialogContext),
-                  ],
+            builder: (dialogContext) => Dialog(
+              insetPadding: const EdgeInsets.all(24),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(22),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                width: 500,
+                height: MediaQuery.sizeOf(dialogContext).height
+                    .clamp(0, 650)
+                    .toDouble() * 0.86,
+                child: _BibleVersionPicker(
+                  translations: available,
+                  selectedIds: selectedTranslationIds,
+                  adding: add,
+                  modal: true,
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-              ],
             ),
-          );
-    } else {
-      selected = await showModalBottomSheet<String>(
+          )
+        : await showModalBottomSheet<String>(
             context: context,
+            isScrollControlled: true,
             showDragHandle: true,
-            builder: (sheetContext) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.only(bottom: 16),
-                children: [
-                  const ListTile(
-                    title: Text('Choose Bible version'),
-                    subtitle: Text(
-                      'Only public-domain local test versions are available.',
-                    ),
-                  ),
-                  ...versionTiles(sheetContext),
-                ],
-              ),
+            builder: (sheetContext) => _BibleVersionPicker(
+              translations: available,
+              selectedIds: selectedTranslationIds,
+              adding: add,
+              modal: false,
             ),
           );
-    }
     if (selected == null) return;
     if (add) {
       await onAddVersion(selected);
     } else if (slotIndex != null) {
       await onChangeVersion(slotIndex, selected);
     }
+  }
+}
+
+class _BibleVersionPicker extends StatefulWidget {
+  final List<BibleTranslation> translations;
+  final List<String> selectedIds;
+  final bool adding;
+  final bool modal;
+
+  const _BibleVersionPicker({
+    required this.translations,
+    required this.selectedIds,
+    required this.adding,
+    required this.modal,
+  });
+
+  @override
+  State<_BibleVersionPicker> createState() => _BibleVersionPickerState();
+}
+
+class _BibleVersionPickerState extends State<_BibleVersionPicker> {
+  String query = '';
+  String? languageCategory;
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = widget.translations.where((item) {
+      final search = query.trim().toLowerCase();
+      if (languageCategory != null &&
+          item.language.toLowerCase() != languageCategory) {
+        return false;
+      }
+      return item.name.toLowerCase().contains(search) ||
+          item.id.toLowerCase().contains(search) ||
+          item.language.toLowerCase().contains(search);
+    }).toList(growable: false);
+    final size = MediaQuery.sizeOf(context);
+    final content = Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 18, 12, 10),
+                  child: Row(children: [
+                    const Expanded(child: Text('Choose translation',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ]),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+                  child: TextField(
+                    autofocus: false,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search English or Tagalog',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (value) => setState(() => query = value),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final category in <String?>[
+                            null,
+                            'english',
+                            'tagalog',
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(category == null
+                                    ? 'All'
+                                    : category == 'english'
+                                        ? 'English'
+                                        : 'Tagalog'),
+                                selected: languageCategory == category,
+                                onSelected: (_) => setState(
+                                  () => languageCategory = category,
+                                ),
+                                selectedColor: ReaderDesign.surfaceHigh,
+                                backgroundColor: ReaderDesign.surface,
+                                side: BorderSide(
+                                  color: languageCategory == category
+                                      ? ReaderDesign.brand
+                                      : ReaderDesign.outline,
+                                ),
+                                labelStyle: TextStyle(
+                                  color: languageCategory == category
+                                      ? ReaderDesign.brandHover
+                                      : ReaderDesign.body,
+                                  fontWeight: languageCategory == category
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: matches.isEmpty
+                      ? const Center(child: Text('No matching Bible translations'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                          itemCount: matches.length,
+                          itemBuilder: (context, index) {
+                            final item = matches[index];
+                            final alreadySelected = widget.adding &&
+                                widget.selectedIds.contains(item.id);
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              leading: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: ReaderDesign.surfaceLow,
+                                child: Text(item.id.substring(0,
+                                    item.id.length < 2 ? item.id.length : 2),
+                                    style: const TextStyle(fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: ReaderDesign.brand)),
+                              ),
+                              title: Text(item.name),
+                              subtitle: Text('${item.language} · ${item.licenseLabel}'),
+                              trailing: alreadySelected
+                                  ? const Icon(Icons.check_circle_outline)
+                                  : null,
+                              enabled: !alreadySelected,
+                              onTap: alreadySelected
+                                  ? null
+                                  : () => Navigator.pop(context, item.id),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+    if (widget.modal) return content;
+    return SafeArea(
+      child: SizedBox(
+        height: size.height * 0.82,
+        child: content,
+      ),
+    );
   }
 }
 
@@ -1199,6 +1357,7 @@ class _BibleTranslationCard extends StatelessWidget {
   final Future<void> Function(TextSelectionAnchor) onRemoveHighlight;
   final ValueChanged<TextSelectionAnchor> onCite;
   final VoidCallback onChange;
+  final Future<BibleChapter> Function(BiblePassage) onFullChapter;
 
   const _BibleTranslationCard({
     required this.passage,
@@ -1210,6 +1369,7 @@ class _BibleTranslationCard extends StatelessWidget {
     required this.onRemoveHighlight,
     required this.onCite,
     required this.onChange,
+    required this.onFullChapter,
   });
 
   @override
@@ -1277,57 +1437,254 @@ class _BibleTranslationCard extends StatelessWidget {
         SizedBox(height: mobile ? 14 : 16),
         Container(
           width: double.infinity,
-          padding: EdgeInsets.all(mobile ? 0 : 20),
+          padding: EdgeInsets.all(mobile ? 16 : 20),
           decoration: BoxDecoration(
-            color: mobile ? Colors.transparent : ReaderDesign.amberSurface,
+            color: ReaderDesign.bibleSurface,
             borderRadius: BorderRadius.circular(12),
-            border: mobile
-                ? null
-                : Border.all(color: ReaderDesign.amberOutline),
+            border: Border.all(color: ReaderDesign.bibleOutline),
           ),
-          child: _HighlightableText(
-            text: passage.text,
-            toolbarDismissal: toolbarDismissal,
-            highlights: highlights
-                .map(
-                  (item) => _PaintedRange(
-                    start: item.startOffset,
-                    end: item.endOffset,
-                    color: item.color,
-                  ),
-                )
-                .toList(growable: false),
-            style: ReaderDesign.editorial(
-              color: ReaderDesign.navy,
-              fontSize: mobile ? 18 : 20,
-              height: mobile ? 1.67 : 1.6,
+          child: _FullChapterPanel(
+            key: ValueKey('${passage.translation.id}:${passage.reference}'),
+            passage: passage,
+            onLoad: onFullChapter,
+            passageBody: _HighlightableText(
+              text: passage.text,
+              showVerseNumbers: true,
+              textAlign: TextAlign.justify,
+              toolbarDismissal: toolbarDismissal,
+              highlights: highlights
+                  .map(
+                    (item) => _PaintedRange(
+                      start: item.startOffset,
+                      end: item.endOffset,
+                      color: item.color,
+                    ),
+                  )
+                  .toList(growable: false),
+              style: ReaderDesign.editorial(
+                color: ReaderDesign.navy,
+                fontSize: mobile ? 18 : 20,
+                fontWeight: FontWeight.w500,
+                height: mobile ? 1.67 : 1.6,
+              ),
+              onSelection: onSelection,
+              onSelectionDismissed: () {},
+              onColor: onHighlight,
+              onMoreColors: onMoreColors,
+              onRemove: onRemoveHighlight,
+              onCite: onCite,
             ),
-            onSelection: onSelection,
-            onSelectionDismissed: () {},
-            onColor: onHighlight,
-            onMoreColors: onMoreColors,
-            onRemove: onRemoveHighlight,
-            onCite: onCite,
           ),
         ),
-        if (passage.translation.licenseLabel.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(
-            passage.translation.licenseLabel,
-            style: ReaderDesign.ui(
-              mobile: mobile,
-              color: ReaderDesign.muted,
-              fontSize: 9.5,
-            ),
-          ),
-        ],
       ],
     );
   }
 }
 
+class _FullChapterPanel extends StatefulWidget {
+  final BiblePassage passage;
+  final Future<BibleChapter> Function(BiblePassage) onLoad;
+  final Widget passageBody;
+
+  const _FullChapterPanel({
+    super.key,
+    required this.passage,
+    required this.onLoad,
+    required this.passageBody,
+  });
+
+  @override
+  State<_FullChapterPanel> createState() => _FullChapterPanelState();
+}
+
+class _FullChapterPanelState extends State<_FullChapterPanel> {
+  Future<BibleChapter>? _chapter;
+
+  void _load() => setState(() {
+        _chapter = widget.onLoad(widget.passage);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final future = _chapter;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (future == null)
+          widget.passageBody
+        else
+          FutureBuilder<BibleChapter>(
+            future: future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: LinearProgressIndicator(),
+                );
+              }
+              if (snapshot.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('Could not load this chapter.')),
+                      TextButton(onPressed: _load, child: const Text('Retry')),
+                    ],
+                  ),
+                );
+              }
+              final chapter = snapshot.data!;
+              final mobile = MediaQuery.sizeOf(context).width <
+                  ReaderDesign.mobileBreakpoint;
+              final style = ReaderDesign.editorial(
+                color: ReaderDesign.navy,
+                fontSize: mobile ? 17 : 19,
+                fontWeight: FontWeight.w500,
+                height: 1.65,
+              );
+              return SizedBox(
+                width: double.infinity,
+                height: mobile ? 320 : 380,
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${chapter.bookName} ${chapter.number}',
+                          style: ReaderDesign.editorial(
+                            color: ReaderDesign.navy,
+                            fontSize: mobile ? 18 : 20,
+                            fontWeight: FontWeight.w600,
+                          )),
+                      if (chapter.titles.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        for (final title in chapter.titles)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              title,
+                              style: ReaderDesign.editorial(
+                                color: ReaderDesign.navy,
+                                fontSize: mobile ? 17 : 19,
+                                fontWeight: FontWeight.w600,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                      ],
+                      const SizedBox(height: 12),
+                      for (final piece in _chapterContentPieces(
+                        chapter.formattedText.isEmpty
+                            ? formatBibleVerses(chapter.verses)
+                            : chapter.formattedText,
+                        chapter.fallbackHeadings,
+                      ))
+                        if (piece.heading != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10, bottom: 12),
+                            child: Text(
+                              piece.heading!.title,
+                              style: ReaderDesign.editorial(
+                                color: ReaderDesign.navy,
+                                fontSize: mobile ? 17 : 19,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          )
+                        else if (piece.text != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text.rich(
+                              _numberedBibleText(piece.text!, style),
+                              textAlign: TextAlign.justify,
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        const SizedBox(height: 10),
+        TextButton.icon(
+          onPressed: future == null ? _load : () => setState(() => _chapter = null),
+          icon: Icon(future == null ? Icons.menu_book_outlined : Icons.expand_less),
+          label: Text(future == null ? 'Read full chapter' : 'Show passage only'),
+        ),
+      ],
+    );
+  }
+}
+
+TextSpan _numberedBibleText(String text, TextStyle style) {
+  final spans = <TextSpan>[];
+  var cursor = 0;
+  for (final match in RegExp(r'\d+\u00A0').allMatches(text)) {
+    if (match.start > 0 && !RegExp(r'\s').hasMatch(text[match.start - 1])) {
+      continue;
+    }
+    if (match.start > cursor) {
+      spans.add(TextSpan(text: text.substring(cursor, match.start)));
+    }
+    spans.add(TextSpan(
+      text: match.group(0),
+      style: const TextStyle(
+        fontWeight: FontWeight.w700,
+        color: ReaderDesign.brand,
+      ),
+    ));
+    cursor = match.end;
+  }
+  if (cursor < text.length) spans.add(TextSpan(text: text.substring(cursor)));
+  return TextSpan(style: style, children: spans);
+}
+
+class _ChapterContentPiece {
+  final String? text;
+  final BibleSectionHeading? heading;
+
+  const _ChapterContentPiece.text(this.text) : heading = null;
+  const _ChapterContentPiece.heading(this.heading) : text = null;
+}
+
+List<_ChapterContentPiece> _chapterContentPieces(
+  String text,
+  List<BibleSectionHeading> headings,
+) {
+  if (headings.isEmpty) return [_ChapterContentPiece.text(text)];
+  final byVerse = <int, List<BibleSectionHeading>>{};
+  for (final heading in headings) {
+    byVerse.putIfAbsent(heading.verseNumber, () => []).add(heading);
+  }
+  final pieces = <_ChapterContentPiece>[];
+  final inserted = <int>{};
+  var cursor = 0;
+  for (final match in RegExp(r'\d+\u00A0').allMatches(text)) {
+    if (match.start > 0 && !RegExp(r'\s').hasMatch(text[match.start - 1])) {
+      continue;
+    }
+    final marker = match.group(0)!;
+    final verseNumber = int.tryParse(marker.substring(0, marker.length - 1));
+    final matching = verseNumber == null ? null : byVerse[verseNumber];
+    if (matching == null || !inserted.add(verseNumber!)) continue;
+    final preceding = text.substring(cursor, match.start).trimRight();
+    if (preceding.isNotEmpty) {
+      pieces.add(_ChapterContentPiece.text(preceding));
+    }
+    for (final heading in matching) {
+      pieces.add(_ChapterContentPiece.heading(heading));
+    }
+    cursor = match.start;
+  }
+  final remaining = text.substring(cursor).trimRight();
+  if (remaining.isNotEmpty) pieces.add(_ChapterContentPiece.text(remaining));
+  return pieces;
+}
+
 class _HighlightableText extends StatefulWidget {
   final String text;
+  final bool showVerseNumbers;
   final ValueListenable<int> toolbarDismissal;
   final List<_PaintedRange> highlights;
   final TextStyle style;
@@ -1341,6 +1698,7 @@ class _HighlightableText extends StatefulWidget {
 
   const _HighlightableText({
     required this.text,
+    this.showVerseNumbers = false,
     required this.toolbarDismissal,
     required this.highlights,
     required this.style,
@@ -1610,12 +1968,39 @@ class _HighlightableTextState extends State<_HighlightableText>
             : a.end.compareTo(b.end);
       });
     final spans = <TextSpan>[];
+    void addPlainText(int start, int end) {
+      final segment = widget.text.substring(start, end);
+      if (!widget.showVerseNumbers) {
+        spans.add(TextSpan(text: segment));
+        return;
+      }
+      var position = 0;
+      for (final match in RegExp(r'\d+(?=\u00A0)').allMatches(segment)) {
+        final absolute = start + match.start;
+        if (absolute != 0 &&
+            !RegExp(r'\s').hasMatch(widget.text[absolute - 1])) continue;
+        if (match.start > position) {
+          spans.add(TextSpan(text: segment.substring(position, match.start)));
+        }
+        spans.add(TextSpan(
+          text: match.group(0),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: ReaderDesign.brand,
+          ),
+        ));
+        position = match.end;
+      }
+      if (position < segment.length) {
+        spans.add(TextSpan(text: segment.substring(position)));
+      }
+    }
     var cursor = 0;
     for (final range in ranges) {
       final start = range.start.clamp(cursor, widget.text.length).toInt();
       final end = range.end.clamp(start, widget.text.length).toInt();
       if (start > cursor) {
-        spans.add(TextSpan(text: widget.text.substring(cursor, start)));
+        addPlainText(cursor, start);
       }
       if (end > start) {
         spans.add(TextSpan(
@@ -1626,7 +2011,7 @@ class _HighlightableTextState extends State<_HighlightableText>
       cursor = end;
     }
     if (cursor < widget.text.length) {
-      spans.add(TextSpan(text: widget.text.substring(cursor)));
+      addPlainText(cursor, widget.text.length);
     }
 
     return Listener(
@@ -1793,7 +2178,8 @@ class _BibleFailureCard extends StatelessWidget {
   final String translationId;
   final String message;
   final VoidCallback onChange;
-  const _BibleFailureCard({required this.translationId, required this.message, required this.onChange});
+  final VoidCallback onRetry;
+  const _BibleFailureCard({required this.translationId, required this.message, required this.onChange, required this.onRetry});
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
@@ -1803,6 +2189,7 @@ class _BibleFailureCard extends StatelessWidget {
           const Icon(Icons.menu_book_outlined, color: AppColors.mutedText),
           const SizedBox(width: 12),
           Expanded(child: Text('$translationId · $message', style: const TextStyle(color: AppColors.mutedText, height: 1.4))),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
           TextButton(onPressed: onChange, child: const Text('Change')),
         ]),
       );

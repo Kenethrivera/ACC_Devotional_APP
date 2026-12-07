@@ -26,8 +26,8 @@ abstract final class ReaderDesign {
   static const inverseSurface = Color(0xFF233242);
   static const inverseOnSurface = Color(0xFFE9F1FF);
   static const secondary = Color(0xFF2A6A48);
-  static const amberSurface = Color(0xFFFFFBEB);
-  static const amberOutline = Color(0xFFFDE7B0);
+  static const bibleSurface = Color(0xFFF3F8FF);
+  static const bibleOutline = Color(0xFFB9D0E8);
   static const error = Color(0xFFBA1A1A);
 
   static const desktopCardRadius = 20.0;

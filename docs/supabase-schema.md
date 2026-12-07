@@ -10,6 +10,18 @@ The existing authorization prerequisite below was manually verified by the
 project owner on 2026-10-29. No database connection or SQL execution was
 performed while writing this document.
 
+On 2026-12-07, a separate read-only live metadata check of project
+`yjowlzmwguphrajrlqbj` found all 13 expected devotional tables, the Module 2B
+and 2C RPCs, the calendar RPC, and the daily activity table. All 13 tables have
+RLS enabled. The weekday assignment constraint is absent; the opening,
+reflection-save, and calendar RPC definitions reference the daily activity
+table. See `docs/phase-0-database-status-audit.md` for the exact scope and
+remaining checks. Historical "proposed/not applied" status statements below
+are superseded **for object presence only**. Exact columns, relationships,
+function bodies, and runtime behavior are not promoted to verified contract by
+this note. The local `database.types.ts` remains stale and contains only
+`user_roles` and role-management RPCs.
+
 ## Verified existing objects
 
 ### `public.user_roles`

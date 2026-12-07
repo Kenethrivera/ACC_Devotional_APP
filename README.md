@@ -2,6 +2,9 @@
 
 A new Flutter project.
 
+See [the feature roadmap](docs/feature-roadmap.md) for current module status and
+planned member features.
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.
