@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/calm_brand_background.dart';
 import '../../../auth/domain/models/auth_user.dart';
+import '../../../bible_plan/presentation/bible_reading_plan_screen.dart';
 import '../../../devotional/domain/models/assigned_devotional.dart';
 import '../../../devotional/domain/models/devotional_calendar_month.dart';
 import '../../../devotional/domain/errors/devotional_repository_exception.dart';
@@ -169,6 +170,13 @@ class _DevotionalCalendarScreenState extends State<DevotionalCalendarScreen> {
               calendarSelected: true,
               onHome: () => Navigator.of(context).pop(),
               onCalendar: () {},
+              onBiblePlan: () {
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => BibleReadingPlanScreen(
+                    devotionalRepository: widget.repository,
+                  ),
+                ));
+              },
               onNotebook: () => _unavailable('Notebook'),
               onProgress: () => _unavailable('Progress'),
               onNotifications: widget.onNotifications,

@@ -5,6 +5,8 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_feedback.dart';
 import '../../../../core/widgets/calm_brand_background.dart';
 import '../../../auth/domain/models/auth_user.dart';
+import '../../../bible_plan/presentation/bible_plan_dashboard_card.dart';
+import '../../../bible_plan/presentation/bible_reading_plan_screen.dart';
 import '../../../devotional/domain/repositories/devotional_repository.dart';
 import '../widgets/dashboard_cards.dart';
 import '../widgets/dashboard_common.dart';
@@ -73,6 +75,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                       webLayout: web,
                       onHome: _scrollHome,
                       onCalendar: _openCalendar,
+                      onBiblePlan: _openBiblePlan,
                       onNotebook: () => _showUnavailable('Notebook'),
                       onProgress: () => _showUnavailable('Progress tracking'),
                       onNotifications: _openNotifications,
@@ -109,6 +112,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                                               onOpenDevotional:
                                                   widget.onOpenDevotional,
                                               onCalendar: _openCalendar,
+                                              onOpenBiblePlan: _openBiblePlan,
                                               onProgress: () =>
                                                   _showUnavailable(
                                                 'Progress tracking',
@@ -123,6 +127,7 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
                                               onOpenDevotional:
                                                   widget.onOpenDevotional,
                                               onCalendar: _openCalendar,
+                                              onOpenBiblePlan: _openBiblePlan,
                                               onProgress: () =>
                                                   _showUnavailable(
                                                 'Progress tracking',
@@ -205,6 +210,14 @@ class _MemberDashboardScreenState extends State<MemberDashboardScreen> {
           : const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
     );
+  }
+
+  void _openBiblePlan() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => BibleReadingPlanScreen(
+        devotionalRepository: widget.devotionalRepository,
+      ),
+    ));
   }
 
   Future<void> _showAccountPanel() async {
@@ -326,6 +339,7 @@ class _MobileDashboard extends StatelessWidget {
   final DevotionalRepository repository;
   final Future<void> Function()? onOpenDevotional;
   final VoidCallback onCalendar;
+  final VoidCallback onOpenBiblePlan;
   final VoidCallback onProgress;
   final VoidCallback onHistory;
 
@@ -333,6 +347,7 @@ class _MobileDashboard extends StatelessWidget {
     required this.repository,
     required this.onOpenDevotional,
     required this.onCalendar,
+    required this.onOpenBiblePlan,
     required this.onProgress,
     required this.onHistory,
   });
@@ -349,6 +364,8 @@ class _MobileDashboard extends StatelessWidget {
           repository: repository,
           onOpen: onOpenDevotional,
         ),
+        const SizedBox(height: 14),
+        BiblePlanDashboardCard(onOpen: onOpenBiblePlan),
         const SizedBox(height: 14),
         const WeeklyRhythmPanel(),
         const SizedBox(height: 26),
@@ -453,6 +470,7 @@ class _DesktopDashboard extends StatelessWidget {
   final DevotionalRepository repository;
   final Future<void> Function()? onOpenDevotional;
   final VoidCallback onCalendar;
+  final VoidCallback onOpenBiblePlan;
   final VoidCallback onProgress;
   final VoidCallback onHistory;
 
@@ -460,6 +478,7 @@ class _DesktopDashboard extends StatelessWidget {
     required this.repository,
     required this.onOpenDevotional,
     required this.onCalendar,
+    required this.onOpenBiblePlan,
     required this.onProgress,
     required this.onHistory,
   });
@@ -476,10 +495,16 @@ class _DesktopDashboard extends StatelessWidget {
           children: [
             Expanded(
               flex: 7,
-              child: TodayDevotionalCard(
-                compact: false,
-                repository: repository,
-                onOpen: onOpenDevotional,
+              child: Column(
+                children: [
+                  TodayDevotionalCard(
+                    compact: false,
+                    repository: repository,
+                    onOpen: onOpenDevotional,
+                  ),
+                  const SizedBox(height: 16),
+                  BiblePlanDashboardCard(onOpen: onOpenBiblePlan),
+                ],
               ),
             ),
             const SizedBox(width: 22),

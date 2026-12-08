@@ -32,14 +32,22 @@ for scope, licensing, source limitations, and manual checks.
 
 ### Phase 2 — Personal Bible reading plan
 
+The owner supplied a chronological year schedule and confirmed that its dated
+readings are required. A read-only schedule, dashboard entry, and Bible passage
+page are now in local source. Completion, progress, and streak tracking remain
+blocked on a refreshed database contract and an owner-reviewed migration. See
+[`phase-2-bible-reading-plan.md`](phase-2-bible-reading-plan.md).
+
 Add Bible-only reading, separate from official devotionals and their completion
-or Read/Reflected records. A member chooses a minimum number of chapters to
-read per day. The member may read more chapters than the minimum. A day earns
-at most one Bible reading streak day when the chosen minimum is met; extra
-chapters that day do not multiply the streak. Track actual reading by member
-and Asia/Manila calendar day. The way a chapter is confirmed as read, changes
-to the daily minimum, missed days, and historical edits still need product
-decisions. Keep Bible reading progress separate from devotional progress.
+or Read/Reflected records. The supplied chronological schedule assigns dated
+readings, sometimes spanning verse ranges and multiple books. A member earns
+at most one Bible-plan streak day by completing every assignment for that date;
+extra reading does not multiply the streak. Track actual reading by member and
+Asia/Manila calendar day. The earlier personal daily-minimum idea needs a
+separate product decision because it no longer defines the required plan's
+streak. Past dates can be viewed but cannot be marked later. Historical-edit
+rules remain to be finalized. Keep
+Bible reading progress separate from devotional progress.
 
 ### Phase 3 — Daily memory verse
 

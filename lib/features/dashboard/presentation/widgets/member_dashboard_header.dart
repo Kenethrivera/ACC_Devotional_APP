@@ -13,6 +13,7 @@ class MemberDashboardHeader extends StatelessWidget {
   final VoidCallback? onNotebook;
   final VoidCallback onHome;
   final VoidCallback onCalendar;
+  final VoidCallback onBiblePlan;
   final VoidCallback onProgress;
   final VoidCallback onNotifications;
   final VoidCallback onAccount;
@@ -27,6 +28,7 @@ class MemberDashboardHeader extends StatelessWidget {
     this.onNotebook,
     required this.onHome,
     required this.onCalendar,
+    required this.onBiblePlan,
     required this.onProgress,
     required this.onNotifications,
     required this.onAccount,
@@ -185,6 +187,7 @@ class MemberDashboardHeader extends StatelessWidget {
           compact: compactNavigation,
           onHome: onHome,
           onCalendar: onCalendar,
+          onBiblePlan: onBiblePlan,
           onNotebook: onNotebook,
           calendarSelected: calendarSelected,
           onProgress: onProgress,
@@ -204,6 +207,7 @@ class _DesktopNavigation extends StatelessWidget {
   final bool compact;
   final VoidCallback onHome;
   final VoidCallback onCalendar;
+  final VoidCallback onBiblePlan;
   final VoidCallback? onNotebook;
   final bool calendarSelected;
   final VoidCallback onProgress;
@@ -212,6 +216,7 @@ class _DesktopNavigation extends StatelessWidget {
     required this.compact,
     required this.onHome,
     required this.onCalendar,
+    required this.onBiblePlan,
     required this.onNotebook,
     required this.calendarSelected,
     required this.onProgress,
@@ -228,6 +233,13 @@ class _DesktopNavigation extends StatelessWidget {
           selected: !calendarSelected,
           compact: compact,
           onTap: onHome,
+        ),
+        const SizedBox(width: 4),
+        _DesktopNavItem(
+          label: 'Bible Plan',
+          icon: Icons.menu_book_rounded,
+          compact: compact,
+          onTap: onBiblePlan,
         ),
         const SizedBox(width: 4),
         _DesktopNavItem(

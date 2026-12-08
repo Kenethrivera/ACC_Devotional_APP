@@ -71,6 +71,7 @@ flutter:
   uses-material-design: true
   assets:
     - asset/config.env
+    - asset/data/bible_in_a_year.json
     - asset/acc_logo.jpg
     - asset/facebook_icon.png
     - asset/google_icon.png
